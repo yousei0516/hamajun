@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>BayOrder - 横浜純正リーグ最強オーダー最適化</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -132,7 +133,7 @@
       <!-- Result Container -->
       <div id="orderResultContainer" class="hidden space-y-5">
         <!-- Summary Cards -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="bg-bay-dark text-white rounded-2xl p-4 shadow-sm">
             <div class="text-xs text-blue-200 font-medium">期待値スピリッツ（評価値）</div>
             <div id="resExpectedSpirits" class="text-2xl sm:text-3xl font-extrabold mt-1 tracking-tight">0</div>
@@ -152,6 +153,11 @@
               実効値 (×0.75)：<span id="resEffectiveCombo" class="font-bold text-bay-blue">+0</span>
             </div>
           </div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+            <div class="text-xs text-slate-500 font-medium">スタメン＆登板枠 平均能力</div>
+            <div id="resAvgAbility" class="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1 tracking-tight">0.0</div>
+            <div id="resAbilityNote" class="text-[11px] text-slate-500 mt-1">3値合計平均（能力値優先配置）</div>
+          </div>
         </div>
 
         <!-- Lineup Tables -->
@@ -166,10 +172,11 @@
               <table class="w-full text-xs sm:text-sm text-left">
                 <thead class="bg-slate-50 text-slate-500 border-b border-slate-200 text-[11px]">
                   <tr>
-                    <th class="px-3 py-2 w-14">守備</th>
-                    <th class="px-3 py-2">選手名</th>
+                    <th class="px-2.5 py-2 w-14">守備</th>
+                    <th class="px-2.5 py-2">選手名</th>
                     <th class="px-2 py-2 text-right">スピ</th>
                     <th class="px-2 py-2 text-center">ミ/パ/走</th>
+                    <th class="px-2 py-2 text-right">合計</th>
                     <th class="px-2 py-2 text-center">型</th>
                   </tr>
                 </thead>
@@ -188,10 +195,11 @@
               <table class="w-full text-xs sm:text-sm text-left">
                 <thead class="bg-slate-50 text-slate-500 border-b border-slate-200 text-[11px]">
                   <tr>
-                    <th class="px-3 py-2 w-14">役割</th>
-                    <th class="px-3 py-2">選手名</th>
+                    <th class="px-2.5 py-2 w-14">役割</th>
+                    <th class="px-2.5 py-2">選手名</th>
                     <th class="px-2 py-2 text-right">スピ</th>
                     <th class="px-2 py-2 text-center">球/制/ス</th>
+                    <th class="px-2 py-2 text-right">合計</th>
                     <th class="px-2 py-2 text-center">型</th>
                   </tr>
                 </thead>
@@ -546,11 +554,55 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) players = parsed;
+          if (Array.isArray(parsed)) players = parsed.map(normalizePlayer);
         }
       } catch (e) {
         console.error('Failed to load players:', e);
         players = [];
+      }
+    }
+
+    /**
+     * 欠損フィールドをデフォルト値で補完して安全に読み込む
+     */
+    function normalizePlayer(p) {
+      const isFielder = p.type !== 'pitcher';
+      const base = {
+        id: p.id || ('p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+        type: isFielder ? 'fielder' : 'pitcher',
+        name: String(p.name || '名称未設定').trim(),
+        spirits: Number(p.spirits) || 4000,
+        limitBreak: p.limitBreak !== undefined ? Number(p.limitBreak) : 5,
+        specialAbility: p.specialAbility !== undefined ? Math.min(15, Math.max(0, Number(p.specialAbility))) : 15,
+        series: p.series || '通常',
+        isLatest: p.isLatest !== undefined ? !!p.isLatest : true,
+        locked: !!p.locked,
+      };
+      if (isFielder) {
+        return {
+          ...base,
+          meet: Number(p.meet) || 70,
+          power: Number(p.power) || 70,
+          speed: Number(p.speed) || 70,
+          bats: p.bats || '右',
+          mainPos: p.mainPos || 'CF',
+          mainPosRank: p.mainPosRank || 'B',
+          subPos: (p.subPos && typeof p.subPos === 'object') ? p.subPos : {},
+          catch: Number(p.catch) || 60,
+          throw: Number(p.throw) || 60,
+          arm: Number(p.arm) || 60,
+        };
+      } else {
+        return {
+          ...base,
+          velocity: Number(p.velocity) || 75,
+          control: Number(p.control) || 70,
+          stamina: Number(p.stamina) || 70,
+          mainRole: p.mainRole || '先発',
+          subRoles: Array.isArray(p.subRoles) ? p.subRoles : [],
+          pitchCount: Number(p.pitchCount) || 5,
+          pitchCountB: Number(p.pitchCountB) || 2,
+        };
       }
     }
 
@@ -967,7 +1019,7 @@
         try {
           const data = JSON.parse(ev.target.result);
           if (!Array.isArray(data)) throw new Error('Invalid format');
-          players = data;
+          players = data.map(normalizePlayer);
           savePlayersToStorage();
           renderBox();
           updateOrderRegCounts();
@@ -981,8 +1033,22 @@
     }
 
     // =========================================================================
-    // Position Eligibility & Assignment Engine
+    // Ability & Position Eligibility Engine
     // =========================================================================
+    function getFielderMainAbility(p) {
+      return (p.meet || 0) + (p.power || 0) + (p.speed || 0);
+    }
+
+    function getFielderAbilityScore(p) {
+      const mainSum = getFielderMainAbility(p);
+      const backBonus = ((p.catch || 0) + (p.throw || 0) + (p.arm || 0)) * 0.15;
+      return mainSum + backBonus;
+    }
+
+    function getPitcherMainAbility(p) {
+      return (p.velocity || 0) + (p.control || 0) + (p.stamina || 0);
+    }
+
     function getFielderPosRank(p, pos) {
       if (p.mainPos === pos) return p.mainPosRank || 'B';
       if (p.subPos && p.subPos[pos]) return p.subPos[pos];
@@ -996,17 +1062,13 @@
     }
 
     /**
-     * Assign up to 13 fielders into:
-     * - starters: { C, 1B, 2B, 3B, SS, LF, CF, RF, DH }
-     * - bench: array (up to 4)
-     * Prioritizes filling all 8 defensive positions with eligible players,
-     * preferring B+ rank for C/2B/SS/CF and strong back stats in starting 9.
+     * 選出された野手（最大13名）からスタメン9名・ベンチ4名を割り当てる。
+     * ポジション適性と守備系コンボを優先しつつ、能力値合計が高い選手をスタメン9名に優先配置する。
      */
     function assignFielders(selectedFielders) {
       const n = selectedFielders.length;
-      if (n === 0) return { starters: {}, bench: [], unfilledDef: 8 };
+      if (n === 0) return { starters: {}, bench: [], unfilledDef: 8, unfitCount: 0 };
 
-      // Build candidate list per defensive position
       const posOrder = [...DEF_POSITIONS].sort((a, b) => {
         const ca = selectedFielders.filter(p => getFielderPosRank(p, a) !== null).length;
         const cb = selectedFielders.filter(p => getFielderPosRank(p, b) !== null).length;
@@ -1018,36 +1080,36 @@
       const used = new Array(n).fill(false);
       const current = {};
 
-      // Backtrack to find best defensive assignment (max filled, then center-line B+, then rank)
       let nodes = 0;
-      const MAX_NODES = 600;
+      const MAX_NODES = 800;
 
       function dfs(idx, filledCount, defScore) {
         if (++nodes > MAX_NODES) return;
         if (idx === posOrder.length) {
-          const score = filledCount * 10000 + defScore;
+          const score = filledCount * 50000 + defScore;
           if (score > bestScore) {
             bestScore = score;
             bestAssignment = { ...current };
           }
           return;
         }
-        // Upper bound pruning
         const rem = posOrder.length - idx;
-        if ((filledCount + rem) * 10000 + defScore + rem * 200 <= bestScore) return;
+        if ((filledCount + rem) * 50000 + defScore + rem * 1200 <= bestScore) return;
 
         const pos = posOrder[idx];
         const isCenter = (pos === 'C' || pos === '2B' || pos === 'SS' || pos === 'CF');
         const cands = [];
         for (let i = 0; i < n; i++) {
           if (used[i]) continue;
-          const rank = getFielderPosRank(selectedFielders[i], pos);
+          const p = selectedFielders[i];
+          const rank = getFielderPosRank(p, pos);
           if (rank) {
-            let s = RANK_VALUE[rank] * 10;
-            if (isCenter && RANK_VALUE[rank] >= RANK_VALUE['B']) s += 80;
-            if (selectedFielders[i].catch >= 70) s += 15;
-            if (selectedFielders[i].arm >= 70) s += 15;
-            if (selectedFielders[i].throw >= 70) s += 10;
+            // 能力値優先 + 守備コンボ重視
+            let s = getFielderAbilityScore(p) * 3 + RANK_VALUE[rank] * 12;
+            if (isCenter && RANK_VALUE[rank] >= RANK_VALUE['B']) s += 140;
+            if (p.catch >= 70) s += 25;
+            if (p.arm >= 70) s += 25;
+            if (p.throw >= 70) s += 15;
             cands.push({ i, s });
           }
         }
@@ -1060,7 +1122,6 @@
           delete current[pos];
           used[c.i] = false;
         }
-        // Also allow leaving position unfilled if no candidate or fallback
         if (cands.length === 0) {
           dfs(idx + 1, filledCount, defScore);
         }
@@ -1071,85 +1132,95 @@
       const assignedIds = new Set(Object.values(starters).map(p => p.id));
       const remaining = selectedFielders.filter(p => !assignedIds.has(p.id));
 
-      // Pick best DH from remaining (preferring high back stats / balanced batting side)
-      let dh = null;
+      // 能力値が高い順に並べ、未配置の守備位置があればやむを得ず不適性配置（ペナルティ対象）
+      remaining.sort((a, b) => getFielderAbilityScore(b) - getFielderAbilityScore(a));
+      let unfitCount = 0;
+      DEF_POSITIONS.forEach(pos => {
+        if (!starters[pos] && remaining.length > 0) {
+          starters[pos] = remaining.shift();
+          unfitCount++;
+        }
+      });
+
+      // DHは残りのうち能力値合計が最も高い選手を優先（打席コンボが僅差なら加点）
       if (remaining.length > 0) {
-        let rightCount = Object.values(starters).filter(p => p.bats === '右').length;
-        let leftCount = Object.values(starters).filter(p => p.bats === '左').length;
+        const curStarters = Object.values(starters);
+        const rightCount = curStarters.filter(p => p.bats === '右').length;
+        const leftCount = curStarters.filter(p => p.bats === '左').length;
         remaining.sort((a, b) => {
           const scoreP = p => {
-            let sc = p.spirits * 0.01;
+            let sc = getFielderAbilityScore(p) * 4;
             if (p.catch >= 70) sc += 20;
             if (p.arm >= 70) sc += 20;
-            if (p.throw >= 70) sc += 10;
-            if (rightCount < 4 && p.bats === '右') sc += 25;
-            if (leftCount < 4 && p.bats === '左') sc += 25;
+            if (rightCount < 4 && p.bats === '右') sc += 30;
+            if (leftCount < 4 && p.bats === '左') sc += 30;
             return sc;
           };
           return scoreP(b) - scoreP(a);
         });
-        dh = remaining.shift();
-        starters['DH'] = dh;
+        starters['DH'] = remaining.shift();
       }
 
       const unfilledDef = DEF_POSITIONS.filter(pos => !starters[pos]).length;
-      return { starters, bench: remaining, unfilledDef };
+      return { starters, bench: remaining, unfilledDef, unfitCount };
     }
 
     /**
-     * Assign up to 11 pitchers into:
-     * - SP (5), RP (4), CP (1), Bench (1)
+     * 選出された投手（最大11名）から先発5・中継ぎ4・抑え1・ベンチ1を割り当てる。
+     * 適性を満たしつつ、能力値合計（球威＋制球＋スタミナ）が高い10名を登板枠へ優先配置する。
      */
     function assignPitchers(selectedPitchers) {
       const slots = ['抑え', '中継ぎ', '中継ぎ', '中継ぎ', '中継ぎ', '先発', '先発', '先発', '先発', '先発'];
       const n = selectedPitchers.length;
-      if (n === 0) return { sp: [], rp: [], cp: [], bench: [], unfilledRoles: 10 };
+      if (n === 0) return { sp: [], rp: [], cp: [], bench: [], unfilledRoles: 10, unfitCount: 0 };
 
       const used = new Array(n).fill(false);
       let bestRes = null;
-      let bestFilled = -1;
+      let bestScore = -1e9;
       let nodes = 0;
-      const MAX_NODES = 500;
+      const MAX_NODES = 700;
       const assigned = new Array(slots.length).fill(null);
 
-      function dfs(slotIdx, filled) {
+      function dfs(slotIdx, filled, abilScore) {
         if (++nodes > MAX_NODES) return;
         if (slotIdx === slots.length) {
-          if (filled > bestFilled) {
-            bestFilled = filled;
+          const score = filled * 50000 + abilScore;
+          if (score > bestScore) {
+            bestScore = score;
             bestRes = [...assigned];
           }
           return;
         }
-        if (filled + (slots.length - slotIdx) <= bestFilled) return;
+        const rem = slots.length - slotIdx;
+        if ((filled + rem) * 50000 + abilScore + rem * 400 <= bestScore) return;
 
         const role = slots[slotIdx];
-        let foundAny = false;
-        // Prefer mainRole match first
         const cands = [];
         for (let i = 0; i < n; i++) {
           if (!used[i] && canPitcherPlayRole(selectedPitchers[i], role)) {
-            cands.push({ i, main: selectedPitchers[i].mainRole === role ? 1 : 0 });
+            const p = selectedPitchers[i];
+            const s = getPitcherMainAbility(p) + (p.mainRole === role ? 15 : 0);
+            cands.push({ i, s });
           }
         }
-        cands.sort((a, b) => b.main - a.main);
+        cands.sort((a, b) => b.s - a.s);
 
+        let foundAny = false;
         for (const c of cands) {
           foundAny = true;
           used[c.i] = true;
           assigned[slotIdx] = selectedPitchers[c.i];
-          dfs(slotIdx + 1, filled + 1);
+          dfs(slotIdx + 1, filled + 1, abilScore + c.s);
           assigned[slotIdx] = null;
           used[c.i] = false;
-          if (bestFilled === Math.min(n, slots.length)) return;
         }
         if (!foundAny) {
-          dfs(slotIdx + 1, filled);
+          dfs(slotIdx + 1, filled, abilScore);
         }
       }
 
-      dfs(0, 0);
-      const res = bestRes || [];
+      dfs(0, 0, 0);
+      const res = bestRes || new Array(slots.length).fill(null);
       const sp = [], rp = [], cp = [];
       const usedIds = new Set();
       res.forEach((p, idx) => {
@@ -1159,9 +1230,23 @@
         else if (slots[idx] === '中継ぎ') rp.push(p);
         else if (slots[idx] === '抑え') cp.push(p);
       });
-      const bench = selectedPitchers.filter(p => !usedIds.has(p.id));
+
+      const remaining = selectedPitchers
+        .filter(p => !usedIds.has(p.id))
+        .sort((a, b) => getPitcherMainAbility(b) - getPitcherMainAbility(a));
+
+      // 適性枠が埋まらなかった場合、残りから能力値上位を不適性配置（ペナルティ対象）
+      let unfitCount = 0;
+      while (sp.length < 5 && remaining.length > 0) { sp.push(remaining.shift()); unfitCount++; }
+      while (rp.length < 4 && remaining.length > 0) { rp.push(remaining.shift()); unfitCount++; }
+      while (cp.length < 1 && remaining.length > 0) { cp.push(remaining.shift()); unfitCount++; }
+
+      // 各枠内も能力値順に整列
+      sp.sort((a, b) => getPitcherMainAbility(b) - getPitcherMainAbility(a));
+      rp.sort((a, b) => getPitcherMainAbility(b) - getPitcherMainAbility(a));
+
       const unfilledRoles = 10 - (sp.length + rp.length + cp.length);
-      return { sp, rp, cp, bench, unfilledRoles };
+      return { sp, rp, cp, bench: remaining, unfilledRoles, unfitCount };
     }
 
     // =========================================================================
@@ -1178,7 +1263,10 @@
       const all = [...fielders, ...pitchers];
       const totalPlayers = all.length;
 
-      const baseSpirits = all.reduce((s, p) => s + p.spirits, 0);
+      // ポジション不適性配置によるスピリッツ低下ペナルティ（1箇所あたり概算 -400）
+      const unfitPenaltySpirits = (fAssign.unfitCount + pAssign.unfitCount) * 400;
+      const rawBaseSpirits = all.reduce((s, p) => s + p.spirits, 0);
+      const baseSpirits = Math.max(0, rawBaseSpirits - unfitPenaltySpirits);
       const avgSpirits = totalPlayers > 0 ? baseSpirits / totalPlayers : 4000;
 
       const activated = [];
@@ -1267,7 +1355,7 @@
       };
       evalStatA(fielders.filter(p => p.meet >= 80).length, '超安打製造機', 'ミート');
       evalStatA(fielders.filter(p => p.power >= 80).length, '超重量打線', 'パワー');
-      evalStatA(fielders.filter(p => p.speed >= 80).length, '超韋駄天', '走力');
+      evalStatA(fielders.filter(p => p.speed >= 80).length, '超スピードスター', '走力');
       evalStatA(pitchers.filter(p => p.velocity >= 80).length, '超豪腕投手陣', '球威');
       evalStatA(pitchers.filter(p => p.control >= 80).length, '超精密スナイパーズ', '制球');
       evalStatA(pitchers.filter(p => p.stamina >= 80).length, '超鉄腕投手陣', 'スタミナ');
@@ -1285,68 +1373,68 @@
           if (sumPitchB < 15) gaps.push(`B以上あと${15 - sumPitchB}`);
           addNear('超変幻自在', 4, gaps.join(' / '));
         }
-      }
-
-      // 6. 守備・裏ステ系 (スタメン野手対象)
-      const starterList = Object.values(fAssign.starters);
-      const centerPos = ['C', '2B', 'SS', 'CF'];
-      const centerBCount = centerPos.filter(pos => {
-        const p = fAssign.starters[pos];
-        if (!p) return false;
-        const r = getFielderPosRank(p, pos);
-        return r && RANK_VALUE[r] >= RANK_VALUE['B'];
-      }).length;
-      if (centerBCount === 4) {
-        addCombo('鉄壁のセンターライン', 3, 'C/2B/SS/CF 適性B以上');
-      } else if (centerBCount >= 2) {
-        addNear('鉄壁のセンターライン', 3, `B以上あと${4 - centerBCount}箇所`);
-      }
-
-      const catchB = starterList.filter(p => p.catch >= 70).length;
-      if (catchB >= 6) addCombo('堅守の要', 3, `スタメン捕球B以上 ${catchB}名`);
-      else if (catchB >= 4) addNear('堅守の要', 3, `あと${6 - catchB}名`);
-
-      const armB = starterList.filter(p => p.arm >= 70).length;
-      if (armB >= 6) addCombo('強肩揃い', 3, `スタメン肩力B以上 ${armB}名`);
-      else if (armB >= 4) addNear('強肩揃い', 3, `あと${6 - armB}名`);
-
-      const throwB = starterList.filter(p => p.throw >= 70).length;
-      if (throwB >= 6) addCombo('正確な送球', 2, `スタメン送球B以上 ${throwB}名`);
-      else if (throwB >= 4) addNear('正確な送球', 2, `あと${6 - throwB}名`);
-
-      // 7. 打線・枠系
+      // 7. 打席構成・枠系 (スタメン9人の打席構成で成立可否を判定)
       const rightBat = starterList.filter(p => p.bats === '右').length;
       const leftBat = starterList.filter(p => p.bats === '左').length;
-      if (rightBat >= 4 && leftBat >= 4) {
-        addCombo('ジグザグ打線', 3, `右${rightBat}名・左${leftBat}名`);
-      } else if (rightBat >= 3 && leftBat >= 3) {
-        const needR = Math.max(0, 4 - rightBat);
-        const needL = Math.max(0, 4 - leftBat);
-        addNear('ジグザグ打線', 3, `${needR ? `右あと${needR}` : ''}${needR && needL ? '・' : ''}${needL ? `左あと${needL}` : ''}`);
+      const switchBat = starterList.filter(p => p.bats === '両').length;
+
+      if (starterList.length === 9) {
+        // ジグザグ打線：右と左の差が両打ち込みで1以内
+        if (Math.abs(rightBat - leftBat) <= switchBat + 1) {
+          addCombo('ジグザグ打線', 2, `右${rightBat}・左${leftBat}・両${switchBat}`);
+        } else if (Math.abs(rightBat - leftBat) <= switchBat + 3) {
+          addNear('ジグザグ打線', 2, `左右バランスあと1名調整`);
+        }
+        // オール右打線 / オール左打線
+        if (leftBat === 0) {
+          addCombo('オール右打線', 2, `右${rightBat}・両${switchBat}`);
+        } else if (leftBat === 1) {
+          addNear('オール右打線', 2, '左打者あと1名変更');
+        }
+        if (rightBat === 0) {
+          addCombo('オール左打線', 2, `左${leftBat}・両${switchBat}`);
+        } else if (rightBat === 1) {
+          addNear('オール左打線', 2, '右打者あと1名変更');
+        }
       }
 
-      const evalSeries = (seriesName, comboName) => {
-        const cnt = all.filter(p => p.series === seriesName).length;
-        if (cnt >= 6) addCombo(comboName, 3, `${seriesName} ${cnt}名`);
+      const evalSeries = (seriesList, comboName, label) => {
+        const cnt = all.filter(p => seriesList.includes(p.series)).length;
+        if (cnt >= 6) addCombo(comboName, 3, `${label} ${cnt}名`);
         else if (cnt >= 4) addNear(comboName, 3, `あと${6 - cnt}名`);
       };
-      evalSeries('アニバ', 'オートグラフ');
-      evalSeries('EX', '熱狂の渦');
-      evalSeries('セレクション', '選ばれし者の輝き');
+      evalSeries(['アニバ'], 'オートグラフ', 'アニバ');
+      evalSeries(['EX'], '熱狂の渦', 'EX');
+      evalSeries(['セレクション'], '選ばれし者の輝き', 'セレクション');
+      evalSeries(['OB', 'TS'], 'レジェンドの集い', 'OB/TS');
 
       const maxCombo = activated.reduce((s, c) => s + c.val, 0);
       const effectiveCombo = Math.round(maxCombo * COMBO_FACTOR);
       const expectedSpirits = baseSpirits + effectiveCombo;
 
-      // Penalty for unfilled defensive/pitcher roles when candidates existed (guides optimizer)
-      const penalty = (fAssign.unfilledDef + pAssign.unfilledRoles) * 1500;
+      // 能力値集計（第2優先：同スピ時のタイブレーク＆スタメン/登板枠の能力値評価）
+      const totalAbility = fielders.reduce((s, p) => s + getFielderMainAbility(p), 0)
+        + pitchers.reduce((s, p) => s + getPitcherMainAbility(p), 0);
+      const activePitchers = [...pAssign.sp, ...pAssign.rp, ...pAssign.cp];
+      const activeAbilitySum = starterList.reduce((s, p) => s + getFielderMainAbility(p), 0)
+        + activePitchers.reduce((s, p) => s + getPitcherMainAbility(p), 0);
+      const activeCount = starterList.length + activePitchers.length;
+      const avgActiveAbility = activeCount > 0 ? (activeAbilitySum / activeCount) : 0;
+
+      // 未充足枠ペナルティ（枠自体が空の場合のみ）
+      const unfilledPenalty = (fAssign.unfilledDef + pAssign.unfilledRoles) * 1500;
+      // 期待値スピリッツを絶対第1優先、同点時は能力値合計（特にスタメン・登板枠）を第2優先
+      const objectiveScore = (expectedSpirits - unfilledPenalty) * 100000 + activeAbilitySum * 10 + totalAbility;
 
       return {
         expectedSpirits,
-        objectiveScore: expectedSpirits - penalty,
+        objectiveScore,
         baseSpirits,
+        unfitPenaltySpirits,
         maxCombo,
         effectiveCombo,
+        totalAbility,
+        avgActiveAbility,
         activated: activated.sort((a, b) => b.val - a.val),
         nearMiss: nearMiss.sort((a, b) => b.gainExp - a.gainExp),
         fAssign,
@@ -1504,6 +1592,11 @@
           name: 'スタミナ型優先',
           f: p => p.spirits,
           p: p => p.spirits + (getPitcherTypes(p).includes('ス') ? 450 : 0) + (p.stamina >= 80 ? 200 : 0)
+        },
+        {
+          name: '能力値重視',
+          f: p => p.spirits + getFielderMainAbility(p) * 3,
+          p: p => p.spirits + getPitcherMainAbility(p) * 3
         }
       ];
 
@@ -1531,7 +1624,9 @@
       document.getElementById('resBaseSpirits').textContent = res.baseSpirits.toLocaleString();
       document.getElementById('resMaxCombo').textContent = `+${res.maxCombo.toLocaleString()}`;
       document.getElementById('resEffectiveCombo').textContent = `+${res.effectiveCombo.toLocaleString()}`;
-      document.getElementById('resPlayerCountNote').textContent = `${res.fielders.length + res.pitchers.length}名構成（野手${res.fielders.length}・投手${res.pitchers.length}）`;
+      document.getElementById('resAvgAbility').textContent = res.avgActiveAbility.toFixed(1);
+      const unfitNote = res.unfitPenaltySpirits > 0 ? ` / 不適性-${res.unfitPenaltySpirits}` : '';
+      document.getElementById('resPlayerCountNote').textContent = `${res.fielders.length + res.pitchers.length}名構成（野手${res.fielders.length}・投手${res.pitchers.length}${unfitNote}）`;
 
       // Fielder Table
       document.getElementById('resFielderCount').textContent = `${res.fielders.length}/13`;
@@ -1539,10 +1634,10 @@
       [...DEF_POSITIONS, 'DH'].forEach(pos => {
         const p = res.fAssign.starters[pos];
         if (p) {
-          const rank = pos === 'DH' ? '-' : (getFielderPosRank(p, pos) || '-');
+          const rank = pos === 'DH' ? '-' : (getFielderPosRank(p, pos) || '無');
           fRows.push(renderFielderRow(pos, p, rank, false));
         } else {
-          fRows.push(`<tr class="text-slate-300"><td class="px-3 py-2 font-bold">${pos}</td><td colspan="4" class="px-3 py-2 text-xs">未配置</td></tr>`);
+          fRows.push(`<tr class="text-slate-300"><td class="px-2.5 py-2 font-bold">${pos}</td><td colspan="5" class="px-2.5 py-2 text-xs">未配置</td></tr>`);
         }
       });
       res.fAssign.bench.forEach((p, idx) => {
@@ -1608,25 +1703,63 @@
 
     function renderFielderRow(slot, p, rank, isBench) {
       const types = getFielderTypes(p);
+      const abilSum = getFielderMainAbility(p);
+      const lbLabel = LB_LABELS[p.limitBreak] ?? '極';
+      const rankBadge = rank === '-' ? '' : (rank === '無'
+        ? `<span class="ml-1 px-1 rounded text-[10px] bg-red-100 text-red-700 font-bold">無</span>`
+        : `<span class="ml-1 px-1 rounded text-[10px] rank-${rank}">${rank}</span>`);
       return `
-        <tr class="${isBench ? 'bg-slate-50/70' : ''}">
-          <td class="px-3 py-2 font-bold text-bay-blue">
-            ${slot}
-            ${rank !== '-' ? `<span class="ml-1 px-1 rounded text-[10px] rank-${rank}">${rank}</span>` : ''}
+        <tr class="${isBench ? 'bg-slate-50/70 text-slate-500' : ''}">
+          <td class="px-2.5 py-2 font-bold text-bay-blue whitespace-nowrap">
+            ${slot}${rankBadge}
           </td>
-          <td class="px-3 py-2 font-semibold text-bay-dark">
-            ${escapeHtml(p.name)}
-            ${p.locked ? '<span class="ml-1 text-[10px] text-bay-blue">●</span>' : ''}
+          <td class="px-2.5 py-2 font-semibold text-bay-dark">
+            <div class="flex items-center gap-1 flex-wrap">
+              <span>${escapeHtml(p.name)}</span>
+              <span class="text-[10px] font-bold px-1 rounded bg-slate-100 text-slate-600">${lbLabel}</span>
+              ${p.locked ? '<span class="text-[10px] text-bay-blue">●</span>' : ''}
+            </div>
           </td>
           <td class="px-2 py-2 text-right font-bold text-slate-700">${p.spirits}</td>
-          <td class="px-2 py-2 text-center text-xs text-slate-600">${p.meet}/${p.power}/${p.speed}</td>
+          <td class="px-2 py-2 text-center text-xs text-slate-600 whitespace-nowrap">${p.meet}/${p.power}/${p.speed}</td>
+          <td class="px-2 py-2 text-right font-bold text-emerald-700">${abilSum}</td>
           <td class="px-2 py-2 text-center">
-            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${types.length > 1 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${types.length > 1 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">
               ${formatTypeLabel(types)}
             </span>
           </td>
         </tr>
       `;
+    }
+
+    function renderPitcherRow(slot, p, isBench) {
+      const types = getPitcherTypes(p);
+      const abilSum = getPitcherMainAbility(p);
+      const lbLabel = LB_LABELS[p.limitBreak] ?? '極';
+      return `
+        <tr class="${isBench ? 'bg-slate-50/70 text-slate-500' : ''}">
+          <td class="px-2.5 py-2 font-bold text-bay-blue whitespace-nowrap">${slot}</td>
+          <td class="px-2.5 py-2 font-semibold text-bay-dark">
+            <div class="flex items-center gap-1 flex-wrap">
+              <span>${escapeHtml(p.name)}</span>
+              <span class="text-[10px] font-bold px-1 rounded bg-slate-100 text-slate-600">${lbLabel}</span>
+              ${p.locked ? '<span class="text-[10px] text-bay-blue">●</span>' : ''}
+            </div>
+          </td>
+          <td class="px-2 py-2 text-right font-bold text-slate-700">${p.spirits}</td>
+          <td class="px-2 py-2 text-center text-xs text-slate-600 whitespace-nowrap">${p.velocity}/${p.control}/${p.stamina}</td>
+          <td class="px-2 py-2 text-right font-bold text-emerald-700">${abilSum}</td>
+          <td class="px-2 py-2 text-center">
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded whitespace-nowrap ${types.length > 1 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'}">
+              ${formatTypeLabel(types)}
+            </span>
+          </td>
+        </tr>
+      `;
+    }
+
+    function emptyPitcherRow(slot) {
+      return `<tr class="text-slate-300"><td class="px-2.5 py-2 font-bold">${slot}</td><td colspan="5" class="px-2.5 py-2 text-xs">未配置</td></tr>`;
     }
 
     function renderPitcherRow(slot, p, isBench) {
